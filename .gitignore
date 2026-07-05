@@ -10,5 +10,5 @@ npm-debug.log*
 .wingman.pid
 
 # Build outputs
-release/
-macos-build/
+/release/
+/macos-build/

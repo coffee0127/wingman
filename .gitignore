@@ -12,3 +12,8 @@ npm-debug.log*
 
 # macOS
 .DS_Store
+.wingman.pid
+
+# Override global gitignore (bin/ is ignored globally)
+!bin/
+!bin/wingman

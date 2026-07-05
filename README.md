@@ -19,9 +19,25 @@ OpenAI client ──HTTP──▶ wingman ──JSON-RPC──▶ Copilot CLI �
 
 ```bash
 npm install
-npm run dev          # run with tsx
+npm run dev          # run in foreground with tsx
 # or
 npm run build && npm start
+```
+
+For background daemon-style control, use the bundled script:
+
+```bash
+bin/wingman start     # build if needed, run in background
+bin/wingman stop
+bin/wingman restart
+bin/wingman status    # shows pid + health check
+bin/wingman logs      # tail -f wingman.log
+```
+
+Tip: symlink it into your PATH for a global command:
+
+```bash
+ln -s "$(pwd)/bin/wingman" /usr/local/bin/wingman
 ```
 
 Formatting / linting:

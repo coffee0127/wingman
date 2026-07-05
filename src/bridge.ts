@@ -4,11 +4,12 @@
  * its own short-lived session (the OpenAI API is stateless).
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { isSea } from "node:sea";
 import type { ModelInfo } from "@github/copilot-sdk";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
+import { getCopilotHome } from "./env.js";
 
 let client: CopilotClient | undefined;
 
@@ -28,9 +29,16 @@ function findInPath(executable: string): string | undefined {
  * binary has no node_modules, so it spawns the system-installed `copilot`.
  */
 function resolveClientOptions(): ConstructorParameters<typeof CopilotClient>[0] {
+  const baseDirectory = getCopilotHome();
+  mkdirSync(baseDirectory, { recursive: true });
+
+  const baseOptions: ConstructorParameters<typeof CopilotClient>[0] = {
+    baseDirectory,
+  };
+
   const override = process.env.WINGMAN_COPILOT_PATH;
   if (override) {
-    return { connection: RuntimeConnection.forStdio({ path: override }) };
+    return { ...baseOptions, connection: RuntimeConnection.forStdio({ path: override }) };
   }
   if (isSea()) {
     const copilotPath = findInPath("copilot");
@@ -40,9 +48,9 @@ function resolveClientOptions(): ConstructorParameters<typeof CopilotClient>[0] 
           "run `copilot` once to log in, or set WINGMAN_COPILOT_PATH to the binary location.",
       );
     }
-    return { connection: RuntimeConnection.forStdio({ path: copilotPath }) };
+    return { ...baseOptions, connection: RuntimeConnection.forStdio({ path: copilotPath }) };
   }
-  return {};
+  return baseOptions;
 }
 
 export async function getClient(): Promise<CopilotClient> {

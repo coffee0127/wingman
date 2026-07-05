@@ -107,6 +107,7 @@ const completion = await client.chat.completions.create({
 | Env var | Default | Description |
 | --- | --- | --- |
 | `WINGMAN_PORT` | `11434` | Listen port |
+| `WINGMAN_COPILOT_HOME` | `~/.wingman/copilot-home` | Copilot runtime state dir used by Wingman (isolates Wingman sessions from your normal `~/.copilot` history) |
 | `WINGMAN_COPILOT_PATH` | auto | Copilot CLI path override (packaged binary resolves from PATH) |
 | `HOST` | `127.0.0.1` | Bind address |
 | `REQUEST_TIMEOUT_MS` | `300000` | Per-request timeout |

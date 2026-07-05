@@ -45,3 +45,7 @@ export function getPort(): number {
 export function getHost(): string {
   return process.env.HOST ?? "127.0.0.1";
 }
+
+export function getCopilotHome(): string {
+  return process.env.WINGMAN_COPILOT_HOME ?? path.join(RUNTIME_DIR, "copilot-home");
+}

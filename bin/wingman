@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# Dev wrapper: delegates to the TypeScript CLI (single source of truth).
-set -euo pipefail
-APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$APP_DIR"
-exec npx tsx src/cli.ts "$@"

@@ -5,16 +5,10 @@ dist/
 *.log
 npm-debug.log*
 
-# Local env
-.env
-.env.*
-!.env.example
-
 # macOS
 .DS_Store
 .wingman.pid
 
-# Override global gitignore (bin/ is ignored globally)
-!bin/
-!bin/wingman
-release/
+# Build outputs
+/release/
+/macos-build/

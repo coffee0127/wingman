@@ -4,11 +4,12 @@
  * its own short-lived session (the OpenAI API is stateless).
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { isSea } from "node:sea";
 import type { ModelInfo } from "@github/copilot-sdk";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
+import { getCopilotGitHubToken, getCopilotHome, getCopilotPath } from "./config.js";
 
 let client: CopilotClient | undefined;
 
@@ -28,21 +29,30 @@ function findInPath(executable: string): string | undefined {
  * binary has no node_modules, so it spawns the system-installed `copilot`.
  */
 function resolveClientOptions(): ConstructorParameters<typeof CopilotClient>[0] {
-  const override = process.env.WINGMAN_COPILOT_PATH;
-  if (override) {
-    return { connection: RuntimeConnection.forStdio({ path: override }) };
+  const baseDirectory = getCopilotHome();
+  mkdirSync(baseDirectory, { recursive: true });
+
+  const githubToken = getCopilotGitHubToken();
+  const baseOptions: ConstructorParameters<typeof CopilotClient>[0] = {
+    baseDirectory,
+    ...(githubToken ? { gitHubToken: githubToken } : {}),
+  };
+
+  const copilotPath = getCopilotPath();
+  if (copilotPath) {
+    return { ...baseOptions, connection: RuntimeConnection.forStdio({ path: copilotPath }) };
   }
   if (isSea()) {
-    const copilotPath = findInPath("copilot");
-    if (!copilotPath) {
+    const pathCopilot = findInPath("copilot");
+    if (!pathCopilot) {
       throw new Error(
         "Copilot CLI not found in PATH. Install it (https://github.com/features/copilot/cli), " +
-          "run `copilot` once to log in, or set WINGMAN_COPILOT_PATH to the binary location.",
+          "run `copilot` once to log in, or set copilot.path in ~/.wingman/settings.json.",
       );
     }
-    return { connection: RuntimeConnection.forStdio({ path: copilotPath }) };
+    return { ...baseOptions, connection: RuntimeConnection.forStdio({ path: pathCopilot }) };
   }
-  return {};
+  return baseOptions;
 }
 
 export async function getClient(): Promise<CopilotClient> {

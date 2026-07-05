@@ -25,8 +25,8 @@ No Node.js or npm required — just a standalone binary plus the Copilot CLI:
 ./wingman stop
 ```
 
-Or `./wingman` alone to run in the foreground. Runtime files (pid, logs, optional
-`.env` config) live in `~/.wingman/`.
+Or `./wingman` alone to run in the foreground. Runtime files (pid, logs,
+`settings.json` config) live in `~/.wingman/`.
 
 ### Building the standalone binary
 
@@ -36,7 +36,28 @@ npm run package      # -> release/wingman (Node SEA single executable)
 ```
 
 The binary embeds the Node runtime and app code. It spawns the system-installed
-`copilot` CLI (from PATH, or set `WINGMAN_COPILOT_PATH`).
+`copilot` CLI (from PATH, or set `copilotPath` in `~/.wingman/settings.json`).
+
+### Building the macOS menu bar app
+
+Build files live in `macos/` (`macos/WingmanAppIconBuilder/` holds the icon
+source: `render-icon.swift` regenerates `icon.png`, the `.icns` source):
+
+```bash
+npm install
+npm run app:mac      # -> release/Wingman.app
+open release/Wingman.app
+```
+
+The menu bar app includes:
+- version
+- open `~/.wingman/`
+- toggle launch at login
+- quit
+
+The app bundles a compatible Copilot runtime (`@github/copilot` + platform package)
+and uses it by default, avoiding protocol mismatches with an older system-installed
+`copilot` CLI.
 
 ## Development
 
@@ -46,7 +67,7 @@ SDK — no separate install needed.
 ```bash
 npm install
 npm run dev          # foreground with tsx
-bin/wingman start    # same subcommands as the packaged binary, via tsx
+npx tsx src/cli.ts start   # same subcommands as the packaged binary, via tsx
 ```
 
 Formatting / linting:
@@ -57,9 +78,6 @@ npm run lint
 ```
 
 Server listens on `http://127.0.0.1:11434/v1` by default.
-
-You can override runtime defaults with a `.env` file in the working directory or
-in `~/.wingman/.env` (see `.env.example`).
 
 ### Endpoints
 
@@ -104,12 +122,25 @@ const completion = await client.chat.completions.create({
 
 ### Configuration
 
-| Env var | Default | Description |
+All configuration lives in `~/.wingman/settings.json`, auto-created with an
+annotated template on first run (see `settings.example.json`). Override only
+the keys you need — missing keys fall back to built-in defaults, and `*.desc`
+keys are documentation, ignored by the parser.
+
+| Key | Default | Description |
 | --- | --- | --- |
-| `WINGMAN_PORT` | `11434` | Listen port |
-| `WINGMAN_COPILOT_PATH` | auto | Copilot CLI path override (packaged binary resolves from PATH) |
-| `HOST` | `127.0.0.1` | Bind address |
-| `REQUEST_TIMEOUT_MS` | `300000` | Per-request timeout |
+| `port` | `11434` | Listen port |
+| `host` | `127.0.0.1` | Bind address |
+| `requestTimeoutMs` | `300000` | Per-request timeout |
+| `copilot.home` | `~/.wingman/copilot-home` | Copilot runtime state dir (isolates Wingman sessions from your normal `~/.copilot` history) |
+| `copilot.path` | `null` (auto) | Copilot CLI path override |
+| `copilot.githubToken` | `null` | GitHub token for Copilot auth; `null` follows the logged-in copilot/gh CLI user (beware: that follows `gh auth switch`) |
+
+Inspect the effective config with `wingman settings` (or `--default` for the
+annotated template).
+
+`wingman start` detects stale daemons (version mismatch, or the binary was
+replaced on disk after the daemon started) and force-replaces them.
 
 ## Supported request fields
 

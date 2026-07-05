@@ -1,6 +1,6 @@
 {
   "name": "wingman",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Wingman — local OpenAI-compatible API server backed by the GitHub Copilot SDK",
   "main": "dist/cli.js",
   "scripts": {

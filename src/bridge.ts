@@ -4,14 +4,50 @@
  * its own short-lived session (the OpenAI API is stateless).
  */
 
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { isSea } from "node:sea";
 import type { ModelInfo } from "@github/copilot-sdk";
-import { CopilotClient } from "@github/copilot-sdk";
+import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
 
 let client: CopilotClient | undefined;
 
+function findInPath(executable: string): string | undefined {
+  const pathDirs = (process.env.PATH ?? "").split(path.delimiter);
+  for (const dir of pathDirs) {
+    const candidate = path.join(dir, executable);
+    if (existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Dev mode uses the SDK's bundled CLI (node_modules). The packaged single
+ * binary has no node_modules, so it spawns the system-installed `copilot`.
+ */
+function resolveClientOptions(): ConstructorParameters<typeof CopilotClient>[0] {
+  const override = process.env.WINGMAN_COPILOT_PATH;
+  if (override) {
+    return { connection: RuntimeConnection.forStdio({ path: override }) };
+  }
+  if (isSea()) {
+    const copilotPath = findInPath("copilot");
+    if (!copilotPath) {
+      throw new Error(
+        "Copilot CLI not found in PATH. Install it (https://github.com/features/copilot/cli), " +
+          "run `copilot` once to log in, or set WINGMAN_COPILOT_PATH to the binary location.",
+      );
+    }
+    return { connection: RuntimeConnection.forStdio({ path: copilotPath }) };
+  }
+  return {};
+}
+
 export async function getClient(): Promise<CopilotClient> {
   if (!client) {
-    client = new CopilotClient();
+    client = new CopilotClient(resolveClientOptions());
     await client.start();
   }
   return client;

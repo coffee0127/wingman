@@ -8,44 +8,12 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
 import http from "node:http";
-import path from "node:path";
 import { AbortError, listModels, runChat, stopClient } from "./bridge.js";
+import { getHost, getPort } from "./env.js";
 import { translateMessages, translateMessagesWithTools, validateRequest, validateTools } from "./translate.js";
 import type { AssistantToolCall, OpenAIError, Usage } from "./types.js";
 
-function loadDotEnvFile(): void {
-  const envPath = path.join(process.cwd(), ".env");
-  if (!existsSync(envPath)) {
-    return;
-  }
-  const lines = readFileSync(envPath, "utf8").split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) {
-      continue;
-    }
-    const separator = line.indexOf("=");
-    if (separator <= 0) {
-      continue;
-    }
-    const key = line.slice(0, separator).trim();
-    if (!key || process.env[key] !== undefined) {
-      continue;
-    }
-    const value = line
-      .slice(separator + 1)
-      .trim()
-      .replace(/^['"]|['"]$/g, "");
-    process.env[key] = value;
-  }
-}
-
-loadDotEnvFile();
-
-const PORT = Number(process.env.WINGMAN_PORT ?? 11434);
-const HOST = process.env.HOST ?? "127.0.0.1";
 const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS ?? 300_000);
 
 function openAIError(message: string, type: string, code: string | null): OpenAIError {
@@ -348,46 +316,55 @@ async function handleChatCompletions(req: http.IncomingMessage, res: http.Server
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+export function startServer(): Promise<http.Server> {
+  const server = http.createServer(async (req, res) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
-  const route = `${req.method} ${url.pathname}`;
+    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    const route = `${req.method} ${url.pathname}`;
 
-  try {
-    if (req.method === "OPTIONS") {
-      res.writeHead(204).end();
-    } else if (route === "GET /health") {
-      sendJson(res, 200, { status: "ok" });
-    } else if (route === "GET /v1/models" || route === "GET /models") {
-      await handleModels(res);
-    } else if (route === "POST /v1/chat/completions" || route === "POST /chat/completions") {
-      await handleChatCompletions(req, res);
-    } else {
-      sendJson(res, 404, openAIError(`Unknown route: ${route}`, "invalid_request_error", null));
+    try {
+      if (req.method === "OPTIONS") {
+        res.writeHead(204).end();
+      } else if (route === "GET /health") {
+        sendJson(res, 200, { status: "ok" });
+      } else if (route === "GET /v1/models" || route === "GET /models") {
+        await handleModels(res);
+      } else if (route === "POST /v1/chat/completions" || route === "POST /chat/completions") {
+        await handleChatCompletions(req, res);
+      } else {
+        sendJson(res, 404, openAIError(`Unknown route: ${route}`, "invalid_request_error", null));
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!res.headersSent) {
+        sendJson(res, 500, openAIError(message, "server_error", null));
+      } else {
+        res.end();
+      }
     }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!res.headersSent) {
-      sendJson(res, 500, openAIError(message, "server_error", null));
-    } else {
-      res.end();
-    }
-  }
-});
+  });
 
-server.listen(PORT, HOST, () => {
-  console.log(`Wingman (OpenAI-compatible Copilot proxy) listening on http://${HOST}:${PORT}/v1`);
-});
+  const port = getPort();
+  const host = getHost();
 
-async function shutdown(): Promise<void> {
-  console.log("Shutting down...");
-  server.close();
-  await stopClient();
-  process.exit(0);
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, host, () => {
+      console.log(`Wingman (OpenAI-compatible Copilot proxy) listening on http://${host}:${port}/v1`);
+
+      const shutdown = async (): Promise<void> => {
+        console.log("Shutting down...");
+        server.close();
+        await stopClient();
+        process.exit(0);
+      };
+      process.on("SIGINT", shutdown);
+      process.on("SIGTERM", shutdown);
+
+      resolve(server);
+    });
+  });
 }
-
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);

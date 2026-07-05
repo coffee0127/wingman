@@ -17,3 +17,4 @@ npm-debug.log*
 # Override global gitignore (bin/ is ignored globally)
 !bin/
 !bin/wingman
+release/

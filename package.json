@@ -2,18 +2,18 @@
   "name": "wingman",
   "version": "0.0.1",
   "description": "Wingman — local OpenAI-compatible API server backed by the GitHub Copilot SDK",
-  "main": "dist/server.js",
+  "main": "dist/cli.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "tsx src/server.ts",
+    "dev": "tsx src/cli.ts run",
     "build": "tsc",
-    "start": "node dist/server.js",
+    "start": "node dist/cli.js run",
     "format": "biome format --write .",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "start:daemon": "bin/wingman start",
     "stop": "bin/wingman stop",
-    "status": "bin/wingman status"
+    "status": "bin/wingman status",
+    "package": "scripts/package.sh"
   },
   "keywords": [],
   "author": "",
@@ -25,6 +25,8 @@
   "devDependencies": {
     "@biomejs/biome": "^2.5.2",
     "@types/node": "^26.1.0",
+    "esbuild": "^0.28.1",
+    "postject": "^1.0.0-alpha.6",
     "tsx": "^4.23.0",
     "typescript": "^6.0.3"
   }

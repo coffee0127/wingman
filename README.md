@@ -9,35 +9,44 @@ port (11434), so Ollama-aware tooling pointed at `/v1` works out of the box.
 OpenAI client ──HTTP──▶ wingman ──JSON-RPC──▶ Copilot CLI ──▶ Copilot models
 ```
 
-## Prerequisites
+## Quick Start (end users)
 
-- Node.js >= 22.12
-- A GitHub Copilot subscription, logged in via `copilot` CLI (the CLI binary itself
-  is bundled with the SDK — no separate install needed)
+No Node.js or npm required — just a standalone binary plus the Copilot CLI:
 
-## Usage
+1. Install the [Copilot CLI](https://github.com/features/copilot/cli) and log in
+   (run `copilot` once and follow `/login`)
+2. Download the `wingman` binary (or build it yourself, see below)
+3. Run it:
+
+```bash
+./wingman start      # background daemon
+./wingman status
+./wingman logs
+./wingman stop
+```
+
+Or `./wingman` alone to run in the foreground. Runtime files (pid, logs, optional
+`.env` config) live in `~/.wingman/`.
+
+### Building the standalone binary
 
 ```bash
 npm install
-npm run dev          # run in foreground with tsx
-# or
-npm run build && npm start
+npm run package      # -> release/wingman (Node SEA single executable)
 ```
 
-For background daemon-style control, use the bundled script:
+The binary embeds the Node runtime and app code. It spawns the system-installed
+`copilot` CLI (from PATH, or set `WINGMAN_COPILOT_PATH`).
+
+## Development
+
+Prerequisites: Node.js >= 22.12. In dev mode the Copilot CLI is bundled with the
+SDK — no separate install needed.
 
 ```bash
-bin/wingman start     # build if needed, run in background
-bin/wingman stop
-bin/wingman restart
-bin/wingman status    # shows pid + health check
-bin/wingman logs      # tail -f wingman.log
-```
-
-Tip: symlink it into your PATH for a global command:
-
-```bash
-ln -s "$(pwd)/bin/wingman" /usr/local/bin/wingman
+npm install
+npm run dev          # foreground with tsx
+bin/wingman start    # same subcommands as the packaged binary, via tsx
 ```
 
 Formatting / linting:
@@ -49,7 +58,8 @@ npm run lint
 
 Server listens on `http://127.0.0.1:11434/v1` by default.
 
-You can override runtime defaults with a local `.env` file (see `.env.example`).
+You can override runtime defaults with a `.env` file in the working directory or
+in `~/.wingman/.env` (see `.env.example`).
 
 ### Endpoints
 
@@ -97,6 +107,7 @@ const completion = await client.chat.completions.create({
 | Env var | Default | Description |
 | --- | --- | --- |
 | `WINGMAN_PORT` | `11434` | Listen port |
+| `WINGMAN_COPILOT_PATH` | auto | Copilot CLI path override (packaged binary resolves from PATH) |
 | `HOST` | `127.0.0.1` | Bind address |
 | `REQUEST_TIMEOUT_MS` | `300000` | Per-request timeout |
 

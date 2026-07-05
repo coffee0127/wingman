@@ -10,11 +10,12 @@
 import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { AbortError, listModels, runChat, stopClient } from "./bridge.js";
-import { getHost, getPort } from "./env.js";
+import { getHost, getPort, getRequestTimeoutMs } from "./config.js";
 import { translateMessages, translateMessagesWithTools, validateRequest, validateTools } from "./translate.js";
 import type { AssistantToolCall, OpenAIError, Usage } from "./types.js";
+import { VERSION } from "./version.js";
 
-const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS ?? 300_000);
+const STARTED_AT = Date.now();
 
 function openAIError(message: string, type: string, code: string | null): OpenAIError {
   return { error: { message, type, param: null, code } };
@@ -217,7 +218,7 @@ async function handleChatCompletions(req: http.IncomingMessage, res: http.Server
         prompt,
         reasoningEffort: request.reasoning_effort,
         streaming: true,
-        timeoutMs: REQUEST_TIMEOUT_MS,
+        timeoutMs: getRequestTimeoutMs(),
         signal: abortController.signal,
         onContentDelta:
           requestedTools.length === 0
@@ -273,7 +274,7 @@ async function handleChatCompletions(req: http.IncomingMessage, res: http.Server
       prompt,
       reasoningEffort: request.reasoning_effort,
       streaming: false,
-      timeoutMs: REQUEST_TIMEOUT_MS,
+      timeoutMs: getRequestTimeoutMs(),
       signal: abortController.signal,
     });
     const parsedToolMode = requestedTools.length > 0 ? parseToolModeResponse(result.content) : undefined;
@@ -329,7 +330,13 @@ export function startServer(): Promise<http.Server> {
       if (req.method === "OPTIONS") {
         res.writeHead(204).end();
       } else if (route === "GET /health") {
-        sendJson(res, 200, { status: "ok" });
+        sendJson(res, 200, {
+          status: "ok",
+          version: VERSION,
+          pid: process.pid,
+          execPath: process.execPath,
+          startedAt: STARTED_AT,
+        });
       } else if (route === "GET /v1/models" || route === "GET /models") {
         await handleModels(res);
       } else if (route === "POST /v1/chat/completions" || route === "POST /chat/completions") {

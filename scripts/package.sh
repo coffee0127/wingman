@@ -12,6 +12,7 @@ BLOB="dist/sea-prep.blob"
 BINARY="$OUT_DIR/wingman"
 
 echo "==> Bundling with esbuild"
+node scripts/sync-version.mjs
 npx esbuild src/cli.ts \
   --bundle \
   --platform=node \

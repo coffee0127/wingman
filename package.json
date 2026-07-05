@@ -11,9 +11,11 @@
     "format": "biome format --write .",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "stop": "bin/wingman stop",
-    "status": "bin/wingman status",
-    "package": "scripts/package.sh"
+    "stop": "tsx src/cli.ts stop",
+    "status": "tsx src/cli.ts status",
+    "package": "scripts/package.sh",
+    "app:mac": "macos/build-app.sh",
+    "version": "node scripts/sync-version.mjs && git add src/version.ts"
   },
   "keywords": [],
   "author": "",

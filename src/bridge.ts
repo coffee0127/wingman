@@ -9,7 +9,7 @@ import path from "node:path";
 import { isSea } from "node:sea";
 import type { ModelInfo } from "@github/copilot-sdk";
 import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
-import { getCopilotHome, getCopilotPath } from "./config.js";
+import { getCopilotGitHubToken, getCopilotHome, getCopilotPath } from "./config.js";
 
 let client: CopilotClient | undefined;
 
@@ -32,8 +32,10 @@ function resolveClientOptions(): ConstructorParameters<typeof CopilotClient>[0] 
   const baseDirectory = getCopilotHome();
   mkdirSync(baseDirectory, { recursive: true });
 
+  const githubToken = getCopilotGitHubToken();
   const baseOptions: ConstructorParameters<typeof CopilotClient>[0] = {
     baseDirectory,
+    ...(githubToken ? { gitHubToken: githubToken } : {}),
   };
 
   const copilotPath = getCopilotPath();
@@ -45,7 +47,7 @@ function resolveClientOptions(): ConstructorParameters<typeof CopilotClient>[0] 
     if (!pathCopilot) {
       throw new Error(
         "Copilot CLI not found in PATH. Install it (https://github.com/features/copilot/cli), " +
-          "run `copilot` once to log in, or set copilotPath in ~/.wingman/settings.json.",
+          "run `copilot` once to log in, or set copilot.path in ~/.wingman/settings.json.",
       );
     }
     return { ...baseOptions, connection: RuntimeConnection.forStdio({ path: pathCopilot }) };

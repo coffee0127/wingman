@@ -131,9 +131,10 @@ keys are documentation, ignored by the parser.
 | --- | --- | --- |
 | `port` | `11434` | Listen port |
 | `host` | `127.0.0.1` | Bind address |
-| `copilotHome` | `~/.wingman/copilot-home` | Copilot runtime state dir (isolates Wingman sessions from your normal `~/.copilot` history) |
-| `copilotPath` | `null` (auto) | Copilot CLI path override |
 | `requestTimeoutMs` | `300000` | Per-request timeout |
+| `copilot.home` | `~/.wingman/copilot-home` | Copilot runtime state dir (isolates Wingman sessions from your normal `~/.copilot` history) |
+| `copilot.path` | `null` (auto) | Copilot CLI path override |
+| `copilot.githubToken` | `null` | GitHub token for Copilot auth; `null` follows the logged-in copilot/gh CLI user (beware: that follows `gh auth switch`) |
 
 Inspect the effective config with `wingman settings` (or `--default` for the
 annotated template).

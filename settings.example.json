@@ -3,10 +3,14 @@
   "port": 11434,
   "host.desc": "Bind address; keep 127.0.0.1 to stay local-only",
   "host": "127.0.0.1",
-  "copilotHome.desc": "Copilot runtime state directory; keeps Wingman sessions out of your ~/.copilot history",
-  "copilotHome": "~/.wingman/copilot-home",
-  "copilotPath.desc": "Copilot CLI executable path; null lets Wingman auto-resolve (bundled runtime in Wingman.app, PATH lookup for the standalone binary)",
-  "copilotPath": null,
   "requestTimeoutMs.desc": "Per-request timeout in milliseconds",
-  "requestTimeoutMs": 300000
+  "requestTimeoutMs": 300000,
+  "copilot": {
+    "home.desc": "Copilot runtime state directory; keeps Wingman sessions out of your ~/.copilot history",
+    "home": "~/.wingman/copilot-home",
+    "path.desc": "Copilot CLI executable path; null lets Wingman auto-resolve (bundled runtime in Wingman.app, PATH lookup for the standalone binary)",
+    "path": null,
+    "githubToken.desc": "GitHub token (with Copilot access) used for authentication; null falls back to the logged-in copilot/gh CLI user, which follows `gh auth switch`",
+    "githubToken": null
+  }
 }

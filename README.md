@@ -85,6 +85,7 @@ Server listens on `http://127.0.0.1:11434/v1` by default.
 | --- | --- |
 | `GET /v1/models` | List models available through Copilot |
 | `POST /v1/chat/completions` | Chat completions, streaming and non-streaming |
+| `POST /v1/responses` | Responses API, streaming and non-streaming |
 | `GET /health` | Health check |
 
 ### Examples
@@ -102,6 +103,11 @@ curl http://127.0.0.1:11434/v1/chat/completions \
 curl -N http://127.0.0.1:11434/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model":"gpt-5-mini","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+
+# Responses API
+curl http://127.0.0.1:11434/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-5-mini","input":"Hello"}'
 ```
 
 With the official OpenAI SDK:

@@ -4,6 +4,7 @@
  * Endpoints:
  *   GET  /v1/models
  *   POST /v1/chat/completions  (stream and non-stream)
+ *   POST /v1/responses         (stream and non-stream)
  *   GET  /health
  */
 
@@ -11,7 +12,15 @@ import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { AbortError, listModels, runChat, stopClient } from "./bridge.js";
 import { getHost, getPort, getRequestTimeoutMs } from "./config.js";
-import { translateMessages, translateMessagesWithTools, validateRequest, validateTools } from "./translate.js";
+import {
+  translateMessages,
+  translateMessagesWithTools,
+  translateResponsesInput,
+  validateRequest,
+  validateResponsesRequest,
+  validateResponsesTools,
+  validateTools,
+} from "./translate.js";
 import type { AssistantToolCall, OpenAIError, Usage } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -117,6 +126,93 @@ function parseToolModeResponse(content: string): { finalContent?: string; toolCa
   return { toolCalls: normalized };
 }
 
+function mapIncompleteReasonFromFinishReason(finishReason: string): string | undefined {
+  const normalized = mapFinishReason(finishReason);
+  if (normalized === "length") {
+    return "max_output_tokens";
+  }
+  if (normalized === "content_filter") {
+    return "content_filter";
+  }
+  return undefined;
+}
+
+function toResponsesUsage(usage: { promptTokens: number; completionTokens: number }): Record<string, number> {
+  const totalTokens = usage.promptTokens + usage.completionTokens;
+  return {
+    input_tokens: usage.promptTokens,
+    output_tokens: usage.completionTokens,
+    total_tokens: totalTokens,
+    prompt_tokens: usage.promptTokens,
+    completion_tokens: usage.completionTokens,
+  };
+}
+
+function buildResponsesOutput(params: {
+  content: string;
+  reasoning: string;
+  toolCalls?: AssistantToolCall[];
+}): Record<string, unknown>[] {
+  const output: Record<string, unknown>[] = [];
+  if (params.toolCalls && params.toolCalls.length > 0) {
+    for (const toolCall of params.toolCalls) {
+      output.push({
+        type: "function_call",
+        id: `fc_${randomUUID().replaceAll("-", "")}`,
+        call_id: toolCall.id,
+        name: toolCall.function.name,
+        arguments: toolCall.function.arguments,
+      });
+    }
+  } else {
+    output.push({
+      type: "message",
+      id: `msg_${randomUUID().replaceAll("-", "")}`,
+      role: "assistant",
+      content: [{ type: "output_text", text: params.content }],
+    });
+  }
+
+  if (params.reasoning.length > 0) {
+    output.push({
+      type: "reasoning",
+      summary: [{ type: "summary_text", text: params.reasoning }],
+    });
+  }
+  return output;
+}
+
+function buildResponsesPayload(params: {
+  responseId: string;
+  createdAt: number;
+  model: string;
+  finishReason: string;
+  content: string;
+  reasoning: string;
+  usage: { promptTokens: number; completionTokens: number };
+  toolCalls?: AssistantToolCall[];
+}): Record<string, unknown> {
+  const incompleteReason = mapIncompleteReasonFromFinishReason(params.finishReason);
+  const payload: Record<string, unknown> = {
+    id: params.responseId,
+    object: "response",
+    created_at: params.createdAt,
+    status: "completed",
+    model: params.model,
+    output: buildResponsesOutput({
+      content: params.content,
+      reasoning: params.reasoning,
+      toolCalls: params.toolCalls,
+    }),
+    output_text: params.toolCalls && params.toolCalls.length > 0 ? "" : params.content,
+    usage: toResponsesUsage(params.usage),
+  };
+  if (incompleteReason) {
+    payload.incomplete_details = { reason: incompleteReason };
+  }
+  return payload;
+}
+
 async function handleModels(res: http.ServerResponse): Promise<void> {
   const models = await listModels();
   sendJson(res, 200, {
@@ -200,7 +296,6 @@ async function handleChatCompletions(req: http.IncomingMessage, res: http.Server
       };
       if (includeUsage) {
         if (usage) {
-          // Usage-only final frame per stream_options.include_usage.
           chunk.choices = [];
           chunk.usage = usage;
         } else {
@@ -317,6 +412,203 @@ async function handleChatCompletions(req: http.IncomingMessage, res: http.Server
   }
 }
 
+async function handleResponses(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readBody(req));
+  } catch {
+    sendJson(res, 400, openAIError("Invalid JSON in request body", "invalid_request_error", null));
+    return;
+  }
+
+  const validated = validateResponsesRequest(parsed);
+  if ("errorMessage" in validated) {
+    sendJson(res, 400, openAIError(validated.errorMessage, "invalid_request_error", null));
+    return;
+  }
+  const request = validated.request;
+  const validatedTools = validateResponsesTools(request.tools);
+  if ("errorMessage" in validatedTools) {
+    sendJson(res, 400, openAIError(validatedTools.errorMessage, "invalid_request_error", "invalid_tools"));
+    return;
+  }
+  const requestedTools = validatedTools.tools;
+
+  const model = await resolveModel(request.model);
+  if (!model) {
+    sendJson(
+      res,
+      404,
+      openAIError(
+        `The model '${request.model}' does not exist or is not available`,
+        "invalid_request_error",
+        "model_not_found",
+      ),
+    );
+    return;
+  }
+
+  const messages = translateResponsesInput(request);
+  if (messages.length === 0) {
+    sendJson(res, 400, openAIError("'input' did not contain any supported messages", "invalid_request_error", null));
+    return;
+  }
+
+  const translated =
+    requestedTools.length > 0 ? translateMessagesWithTools(messages, requestedTools) : translateMessages(messages);
+  const { systemPrompt, prompt } = translated;
+  const responseId = `resp_${randomUUID().replaceAll("-", "")}`;
+  const createdAt = Math.floor(Date.now() / 1000);
+
+  const abortController = new AbortController();
+  req.on("close", () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
+
+  if (request.stream) {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+
+    const writeEvent = (event: string, payload: Record<string, unknown>) => {
+      res.write(`event: ${event}\n`);
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const result = await runChat({
+        model,
+        systemPrompt,
+        prompt,
+        reasoningEffort: request.reasoning?.effort,
+        streaming: true,
+        timeoutMs: getRequestTimeoutMs(),
+        signal: abortController.signal,
+        onContentDelta:
+          requestedTools.length === 0
+            ? (text) => {
+                writeEvent("response.output_text.delta", {
+                  type: "response.output_text.delta",
+                  response_id: responseId,
+                  delta: text,
+                });
+              }
+            : undefined,
+        onReasoningDelta: (text) => {
+          writeEvent("response.reasoning_summary_text.delta", {
+            type: "response.reasoning_summary_text.delta",
+            response_id: responseId,
+            delta: text,
+          });
+        },
+      });
+
+      const parsedToolMode = requestedTools.length > 0 ? parseToolModeResponse(result.content) : undefined;
+      const finalContent = parsedToolMode?.finalContent ?? result.content;
+      const finalToolCalls = parsedToolMode?.toolCalls;
+
+      if (requestedTools.length > 0 && finalContent.length > 0 && !finalToolCalls) {
+        writeEvent("response.output_text.delta", {
+          type: "response.output_text.delta",
+          response_id: responseId,
+          delta: finalContent,
+        });
+      }
+
+      if (finalToolCalls && finalToolCalls.length > 0) {
+        for (const [index, toolCall] of finalToolCalls.entries()) {
+          const item = {
+            type: "function_call",
+            id: `fc_${randomUUID().replaceAll("-", "")}`,
+            call_id: toolCall.id,
+            name: toolCall.function.name,
+            arguments: toolCall.function.arguments,
+          };
+          writeEvent("response.output_item.added", {
+            type: "response.output_item.added",
+            response_id: responseId,
+            output_index: index,
+            item,
+          });
+          writeEvent("response.output_item.done", {
+            type: "response.output_item.done",
+            response_id: responseId,
+            output_index: index,
+            item,
+          });
+        }
+      }
+
+      const finishReason = finalToolCalls ? "tool_calls" : result.finishReason;
+      const completedResponse = buildResponsesPayload({
+        responseId,
+        createdAt,
+        model,
+        finishReason,
+        content: finalToolCalls ? "" : finalContent,
+        reasoning: result.reasoning,
+        usage: result.usage,
+        toolCalls: finalToolCalls,
+      });
+      writeEvent("response.completed", {
+        type: "response.completed",
+        response: completedResponse,
+      });
+      res.write("data: [DONE]\n\n");
+    } catch (error) {
+      if (!(error instanceof AbortError)) {
+        const message = error instanceof Error ? error.message : String(error);
+        res.write(`data: ${JSON.stringify(openAIError(message, "server_error", null))}\n\n`);
+      }
+    } finally {
+      res.end();
+    }
+    return;
+  }
+
+  try {
+    const result = await runChat({
+      model,
+      systemPrompt,
+      prompt,
+      reasoningEffort: request.reasoning?.effort,
+      streaming: false,
+      timeoutMs: getRequestTimeoutMs(),
+      signal: abortController.signal,
+    });
+    const parsedToolMode = requestedTools.length > 0 ? parseToolModeResponse(result.content) : undefined;
+    const finalToolCalls = parsedToolMode?.toolCalls;
+    const finalContent = parsedToolMode?.finalContent ?? result.content;
+    const finishReason = finalToolCalls ? "tool_calls" : result.finishReason;
+    sendJson(
+      res,
+      200,
+      buildResponsesPayload({
+        responseId,
+        createdAt,
+        model,
+        finishReason,
+        content: finalToolCalls ? "" : finalContent,
+        reasoning: result.reasoning,
+        usage: result.usage,
+        toolCalls: finalToolCalls,
+      }),
+    );
+  } catch (error) {
+    if (error instanceof AbortError) {
+      res.destroy();
+      return;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    sendJson(res, 500, openAIError(message, "server_error", null));
+  }
+}
+
 export function startServer(): Promise<http.Server> {
   const server = http.createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -341,6 +633,8 @@ export function startServer(): Promise<http.Server> {
         await handleModels(res);
       } else if (route === "POST /v1/chat/completions" || route === "POST /chat/completions") {
         await handleChatCompletions(req, res);
+      } else if (route === "POST /v1/responses" || route === "POST /responses") {
+        await handleResponses(req, res);
       } else {
         sendJson(res, 404, openAIError(`Unknown route: ${route}`, "invalid_request_error", null));
       }
